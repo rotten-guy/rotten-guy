@@ -237,12 +237,16 @@
    "2026-11-28": {
     "lessons": 4,
     "minutes": 1.3
+   },
+   "2026-11-29": {
+    "lessons": 1,
+    "minutes": 0.3
    }
   },
   "first": "2025-06-29",
-  "lessons": 1337,
-  "minutes": 651.5,
-  "wpm_avg": 75.4,
+  "lessons": 1338,
+  "minutes": 651.8,
+  "wpm_avg": 75.6,
   "wpm_best": 119.9
  },
  "monkeytype": {
@@ -260,5 +264,5 @@
   "streak": 1,
   "tests": 4
  },
- "updated": "2026-11-29 03:20"
+ "updated": "2026-11-29 11:43"
 }
