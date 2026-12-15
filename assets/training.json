@@ -1,6 +1,6 @@
 {
  "keybr": {
-  "accuracy": 96.6,
+  "accuracy": 96.3,
   "days": {
    "2025-06-29": {
     "lessons": 22,
@@ -295,14 +295,18 @@
     "minutes": 0.7
    },
    "2026-12-14": {
-    "lessons": 14,
-    "minutes": 4.5
+    "lessons": 15,
+    "minutes": 4.8
+   },
+   "2026-12-15": {
+    "lessons": 90,
+    "minutes": 28.8
    }
   },
   "first": "2025-06-29",
-  "lessons": 1426,
-  "minutes": 681.1,
-  "wpm_avg": 72.1,
+  "lessons": 1517,
+  "minutes": 710.2,
+  "wpm_avg": 76.4,
   "wpm_best": 119.9
  },
  "monkeytype": {
@@ -320,5 +324,5 @@
   "streak": 1,
   "tests": 4
  },
- "updated": "2026-12-14 16:52"
+ "updated": "2026-12-15 13:51"
 }
