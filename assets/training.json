@@ -337,20 +337,5 @@
   "wpm_avg": 70.8,
   "wpm_best": 119.9
  },
- "monkeytype": {
-  "days": {
-   "2026-11-03": 4
-  },
-  "max_streak": 1,
-  "minutes": 2.4,
-  "pb": {
-   "30": {
-    "acc": 88,
-    "wpm": 56.0
-   }
-  },
-  "streak": 1,
-  "tests": 4
- },
  "updated": "2027-01-01 12:29"
 }

@@ -8,7 +8,6 @@ Local preview with made-up numbers, never committed:
 
 Sources (all optional, a source that fails keeps its previous data):
 - keybr      public profile data, https://www.keybr.com/_/sync/data/<id> (binary, see read_keybr)
-- Monkeytype public profile, https://api.monkeytype.com/users/<name>/profile
 - Root-Me    official API, needs the ROOTME_API_KEY secret
 
 Writes assets/training.json (also read by the website), typing.svg (Lily58 typing
@@ -32,7 +31,6 @@ from nebula import (
 )
 
 KEYBR_ID = "752ae7r"
-MONKEYTYPE_USER = "rotten_guy"
 ROOTME_USER = "rotten-guy"
 # the Lily58 loops over these at my real speed, each with its own punchline
 # (phrase, punchline, how it is erased: "select" = Ctrl + A then Backspace, "hold" = Backspace held down)
@@ -119,33 +117,6 @@ def fetch_keybr():
     }
 
 
-def fetch_monkeytype():
-    data = get(f"https://api.monkeytype.com/users/{urllib.parse.quote(MONKEYTYPE_USER)}/profile")["data"]
-    pbs = {}
-    for mode in ("15", "30", "60", "120"):
-        runs = (data.get("personalBests") or {}).get("time", {}).get(mode) or []
-        if runs:
-            best = max(runs, key=lambda r: r["wpm"])
-            pbs[mode] = {"wpm": round(best["wpm"], 1), "acc": round(best["acc"], 1)}
-    stats = data.get("typingStats") or {}
-    out = {
-        "tests": stats.get("completedTests", 0),
-        "minutes": round((stats.get("timeTyping") or 0) / 60, 1),
-        "streak": data.get("streak", 0),
-        "max_streak": data.get("maxStreak", 0),
-        "pb": pbs,
-        "days": {},
-    }
-    activity = data.get("testActivity")  # only when "show activity on public profile" is on
-    if activity:
-        last = dt.datetime.fromtimestamp(activity["lastDay"] / 1000, dt.timezone.utc).date()
-        tests = activity["testsByDays"]
-        for i, count in enumerate(tests):
-            if count:
-                out["days"][(last - dt.timedelta(days=len(tests) - 1 - i)).isoformat()] = count
-    return out
-
-
 def fetch_rootme():
     key = os.environ.get("ROOTME_API_KEY")
     if not key:
@@ -169,7 +140,7 @@ def fetch_rootme():
 
 def fetch():
     data = json.loads(DATA.read_text()) if DATA.exists() else {}
-    for name, fn in (("keybr", fetch_keybr), ("monkeytype", fetch_monkeytype), ("rootme", fetch_rootme)):
+    for name, fn in (("keybr", fetch_keybr), ("rootme", fetch_rootme)):
         try:
             value = fn()
             if value is not None:
@@ -186,21 +157,16 @@ def fetch():
 def sample():
     rnd = random.Random(4)
     today = dt.datetime.now(TZ).date()
-    days, mt_days = {}, {}
+    days = {}
     for i in range(300):
         day = today - dt.timedelta(days=i)
         if rnd.random() < 0.55:
             m = round(rnd.choice([4, 8, 10, 12, 15, 22, 35]) * rnd.uniform(.8, 1.2), 1)
             days[day.isoformat()] = {"minutes": m, "lessons": int(m * 2.3)}
-        if i < 40 and rnd.random() < 0.4:
-            mt_days[day.isoformat()] = rnd.randint(1, 12)
     return {
         "updated": today.isoformat(),
         "keybr": {"lessons": 2310, "minutes": round(sum(d["minutes"] for d in days.values()), 1), "wpm_avg": 74.2,
                   "wpm_best": 96.8, "accuracy": 97.1, "first": "2025-01-12", "days": days},
-        "monkeytype": {"tests": 128, "minutes": 61.5, "streak": 4, "max_streak": 9,
-                       "pb": {"15": {"wpm": 98.4, "acc": 97.0}, "30": {"wpm": 91.2, "acc": 96.5},
-                              "60": {"wpm": 84.7, "acc": 96.8}}, "days": mt_days},
         "rootme": {"score": 245, "position": 48213, "rank": "newbie", "solved": 14,
                    "recent": [{"title": "HTTP - Open redirect", "date": "2026-10-20"},
                               {"title": "HTTP - User-agent", "date": "2026-10-18"},
@@ -210,11 +176,7 @@ def sample():
 
 # ───────────────────────── helpers ─────────────────────────
 def typing_wpm(data):
-    """Speed used for the animation: Monkeytype 60 s PB, else keybr average."""
-    pb = (data.get("monkeytype") or {}).get("pb", {})
-    for mode in ("60", "30", "15"):
-        if mode in pb:
-            return pb[mode]["wpm"]
+    """Speed used for the animation: my keybr average."""
     return (data.get("keybr") or {}).get("wpm_avg") or 60
 
 
@@ -223,18 +185,13 @@ def hours(minutes):
     return f"{h}h{m:02d}" if h else f"{m} min"
 
 
-def merged_days(data):
-    """{date: (keybr minutes, monkeytype tests)} for the calendar."""
-    out = {}
-    for day, d in ((data.get("keybr") or {}).get("days") or {}).items():
-        out[day] = (d["minutes"], 0)
-    for day, n in ((data.get("monkeytype") or {}).get("days") or {}).items():
-        out[day] = (out.get(day, (0, 0))[0], n)
-    return out
+def typing_days(data):
+    """{date: keybr minutes} for the calendar."""
+    return {day: d["minutes"] for day, d in ((data.get("keybr") or {}).get("days") or {}).items()}
 
 
 def streaks(days):
-    active = sorted(d for d, (m, t) in days.items() if m or t)
+    active = sorted(d for d, m in days.items() if m)
     best = cur = 0
     prev = None
     for d in active:
@@ -245,7 +202,7 @@ def streaks(days):
     today = dt.datetime.now(TZ).date()
     current = 0
     day = today if today.isoformat() in days else today - dt.timedelta(days=1)
-    while day.isoformat() in days and any(days[day.isoformat()]):
+    while days.get(day.isoformat()):
         current += 1
         day -= dt.timedelta(days=1)
     return current, best
@@ -314,7 +271,7 @@ def typing_svg(data):
     U, ox, oy = 40, 40, 132
     body = [defs(uid, w, h), background(uid, w, h, stars=70, seed=9)]
     body.append(text("❯ ", 14, 46, 13, GREEN))
-    body.append(text(f"keybr --profile {KEYBR_ID} · monkeytype --user {MONKEYTYPE_USER}", 30, 46, 13, DIM))
+    body.append(text(f"keybr --profile {KEYBR_ID}", 30, 46, 13, DIM))
     body.append(text("TYPING", 28, 84, 34, f"url(#{uid}-title)", MONO_XBOLD, spacing=6))
     body.append(text("on my Lily58, at my real speed", w - 30, 82, 13, DIM, anchor="end"))
 
@@ -386,12 +343,12 @@ def typing_svg(data):
         body.append("".join(g))
 
     # stats column
-    kb, mt = data.get("keybr") or {}, data.get("monkeytype") or {}
+    kb = data.get("keybr") or {}
     px0, pw = ox + WIDTH * U + 30, w - (ox + WIDTH * U + 30) - 28
     tiles = [
-        (f"{wpm:.0f}", "WPM IN THIS ANIMATION", "monkeytype 60 s PB" if "60" in (mt.get("pb") or {}) else "keybr average", CYAN),
+        (f"{wpm:.0f}", "WPM IN THIS ANIMATION", "keybr average", CYAN),
         (f"{kb.get('wpm_best', 0):.0f}", "BEST WPM", f"keybr record · {kb.get('accuracy', 0):.0f}% accuracy lately", MAGENTA),
-        (hours(kb.get("minutes", 0) + mt.get("minutes", 0)), "TIME TYPING", f"{kb.get('lessons', 0)} keybr lessons · {mt.get('tests', 0)} tests", CYAN),
+        (hours(kb.get("minutes", 0)), "TIME TYPING", f"{kb.get('lessons', 0)} keybr lessons", CYAN),
     ]
     for i, (big, label, sub, colour) in enumerate(tiles):
         y = 116 + i * 122
@@ -407,16 +364,15 @@ def typing_svg(data):
 LEVELS = ["#161b3a", "rgba(0,240,255,.28)", "rgba(0,240,255,.6)", "#7a6cff", MAGENTA]
 
 
-def level(minutes, tests):
-    total = minutes + tests * 0.75   # a Monkeytype test is about 45 s
-    if total <= 0:
+def level(minutes):
+    if minutes <= 0:
         return 0
-    return 1 if total < 5 else 2 if total < 12 else 3 if total < 25 else 4
+    return 1 if minutes < 5 else 2 if minutes < 12 else 3 if minutes < 25 else 4
 
 
 def activity_svg(data):
     uid, w, h = "ac", 1200, 330
-    days = merged_days(data)
+    days = typing_days(data)
     today = dt.datetime.now(TZ).date()
     start = today - dt.timedelta(days=364 + (today.weekday() + 1) % 7)
     body = [defs(uid, w, h), background(uid, w, h, stars=40, seed=12)]
@@ -424,9 +380,9 @@ def activity_svg(data):
     body.append(text("cat ~/.cache/typing/*.log | wc -l", 30, 46, 13, DIM))
     body.append(text("TYPING LOG", 28, 84, 34, f"url(#{uid}-title)", MONO_XBOLD, spacing=6))
     year = [d for d in days if d >= start.isoformat()]
-    minutes = sum(days[d][0] for d in year)
+    minutes = sum(days[d] for d in year)
     current, best = streaks(days)
-    total = sum(m for m, _ in days.values())
+    total = sum(days.values())
     body.append(text(f"last 12 months {hours(minutes)} · all time {hours(total)} over {len(days)} days · best streak {best}",
                      w - 30, 82, 13, DIM, anchor="end"))
     cell, gap = 15, 4
@@ -435,8 +391,7 @@ def activity_svg(data):
     for i in range((today - start).days + 1):
         day = start + dt.timedelta(days=i)
         col, row = divmod(i, 7)
-        m, t = days.get(day.isoformat(), (0, 0))
-        lv = level(m, t)
+        lv = level(days.get(day.isoformat(), 0))
         f = f' filter="url(#{uid}-soft)"' if lv == 4 else ""
         x, y = gx + col * (cell + gap), 112 + row * (cell + gap)
         body.append(f'<rect x="{x:.1f}" y="{y}" width="{cell}" height="{cell}" rx="4" fill="{LEVELS[lv]}"{f}/>')
@@ -449,7 +404,7 @@ def activity_svg(data):
     for i, colour in enumerate(LEVELS):
         body.append(f'<rect x="{lx + i * 19:.1f}" y="267" width="13" height="13" rx="3" fill="{colour}"/>')
     body.append(text("more", lx + 5 * 19, 278, 10, DIM))
-    body.append(text("keybr minutes + Monkeytype tests per day · hover the days on rotten-guy.github.io", 48, 278, 10, DIM))
+    body.append(text("keybr minutes per day · hover the days on rotten-guy.github.io", 48, 278, 10, DIM))
     body.append(text(f"updated {data.get('updated', today.isoformat())} · GitHub Actions", w / 2, h - 18, 10, DIM, anchor="middle"))
     body.append(frame(uid, w, h))
     return svg(w, h, "".join(body), "Typing calendar")
@@ -500,16 +455,15 @@ def rootme_card(data):
 
 
 def typing_card(data):
-    kb, mt = data.get("keybr") or {}, data.get("monkeytype") or {}
-    pb = mt.get("pb") or {}
-    best = max((v["wpm"] for v in pb.values()), default=kb.get("wpm_best", 0))
-    current, longest = streaks(merged_days(data))
+    kb = data.get("keybr") or {}
+    best = kb.get("wpm_best", 0)
+    current, longest = streaks(typing_days(data))
     lines = [("keybr", f": {kb.get('lessons', 0)} lessons since {kb.get('first', '…')}"),
-             ("Monkeytype", ": " + " · ".join(f"{m}s {v['wpm']:.0f}" for m, v in sorted(pb.items(), key=lambda kv: int(kv[0]))) if pb else ": first tests soon"),
+             ("Accuracy", f": {kb.get('accuracy', 0):.0f}% over the last 50 lessons"),
              ("Streak", f": {current} days (best {longest})")]
-    return card("ct", "~/training · typing", "on a Lily58", YELLOW, "Typing", "keybr + Monkeytype, on my own keyboard.",
+    return card("ct", "~/training · typing", "on a Lily58", YELLOW, "Typing", "keybr lessons, on my own keyboard.",
                 [(f"{kb.get('wpm_avg', 0):.0f}", "AVG WPM", CYAN), (f"{best:.0f}", "BEST WPM", MAGENTA),
-                 (hours(kb.get("minutes", 0) + mt.get("minutes", 0)), "TYPING", CYAN)],
+                 (hours(kb.get("minutes", 0)), "TYPING", CYAN)],
                 lines, (("updated ", data.get("updated", ""), GREEN), "keybr.com/profile →"))
 
 
